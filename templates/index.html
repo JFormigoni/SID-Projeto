@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raft - {{ node_id }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Raft Cluster - {{ node_id }}</h1>
+        
+        <div class="node-card" id="node-card">
+            <div class="node-header">
+                <h2 id="node-state">Estado: Carregando...</h2>
+                <span class="status-badge" id="status-badge">●</span>
+            </div>
+            
+            <div class="node-info">
+                <p><strong>ID do Nó:</strong> <span id="node-id">{{ node_id }}</span></p>
+                <p><strong>Termo Atual:</strong> <span id="term">-</span></p>
+                <p><strong>Líder:</strong> <span id="leader">-</span></p>
+                <p><strong>Status:</strong> <span id="active-status">-</span></p>
+            </div>
+            
+            <button id="toggle-btn" class="btn">Simular Falha</button>
+            
+            <div class="events">
+                <h3>Eventos</h3>
+                <ul id="event-list"></ul>
+            </div>
+        </div>
+        
+        <div class="cluster-section">
+            <h2>Cluster</h2>
+            <div id="cluster-view"></div>
+        </div>
+    </div>
+
+    <script>
+        const nodeId = "{{ node_id }}";
+        
+        function updateStatus() {
+            fetch('/status')
+                .then(res => res.json())
+                .then(data => {
+                    const stateEl = document.getElementById('node-state');
+                    const badgeEl = document.getElementById('status-badge');
+                    const cardEl = document.getElementById('node-card');
+                    
+                    stateEl.textContent = `Estado: ${data.state.toUpperCase()}`;
+                    document.getElementById('term').textContent = data.term;
+                    document.getElementById('leader').textContent = data.leader_id || 'Nenhum';
+                    document.getElementById('active-status').textContent = data.is_active ? 'Ativo ✅' : 'Falhou ❌';
+                    
+                    cardEl.className = 'node-card';
+                    if (!data.is_active) {
+                        cardEl.classList.add('failed');
+                        badgeEl.style.backgroundColor = '#666';
+                    } else if (data.state === 'leader') {
+                        cardEl.classList.add('leader');
+                        badgeEl.style.backgroundColor = '#4CAF50';
+                    } else if (data.state === 'candidate') {
+                        cardEl.classList.add('candidate');
+                        badgeEl.style.backgroundColor = '#FF9800';
+                    } else {
+                        cardEl.classList.add('follower');
+                        badgeEl.style.backgroundColor = '#2196F3';
+                    }
+                    
+                    const eventList = document.getElementById('event-list');
+                    eventList.innerHTML = '';
+                    data.events.forEach(event => {
+                        const li = document.createElement('li');
+                        li.textContent = event;
+                        eventList.appendChild(li);
+                    });
+                    
+                    const toggleBtn = document.getElementById('toggle-btn');
+                    toggleBtn.textContent = data.is_active ? 'Simular Falha' : 'Reativar Nó';
+                })
+                .catch(err => console.error('Erro ao atualizar status:', err));
+        }
+        
+        function updateCluster() {
+            fetch('/cluster')
+                .then(res => res.json())
+                .then(data => {
+                    const clusterView = document.getElementById('cluster-view');
+                    clusterView.innerHTML = '';
+                    
+                    data.forEach(node => {
+                        const nodeDiv = document.createElement('div');
+                        nodeDiv.className = 'cluster-node';
+                        
+                        let stateClass = 'follower';
+                        if (node.state === 'unreachable') {
+                            stateClass = 'failed';
+                        } else if (node.state === 'leader') {
+                            stateClass = 'leader';
+                        } else if (node.state === 'candidate') {
+                            stateClass = 'candidate';
+                        }
+                        
+                        nodeDiv.classList.add(stateClass);
+                        nodeDiv.innerHTML = `
+                            <strong>${node.node_id}</strong><br>
+                            ${node.state ? node.state.toUpperCase() : 'UNREACHABLE'}<br>
+                            Termo: ${node.term || '-'}
+                        `;
+                        clusterView.appendChild(nodeDiv);
+                    });
+                })
+                .catch(err => console.error('Erro ao atualizar cluster:', err));
+        }
+        
+        document.getElementById('toggle-btn').addEventListener('click', () => {
+            fetch('/toggle_failure', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    updateStatus();
+                    setTimeout(updateCluster, 500);
+                });
+        });
+        
+        updateStatus();
+        updateCluster();
+        setInterval(updateStatus, 1000);
+        setInterval(updateCluster, 2000);
+    </script>
+</body>
+</html>
